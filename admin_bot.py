@@ -72,6 +72,7 @@ HELP_TEXT = (
     "• Админов не трогаю.\n\n"
     "Команды для админов (отправлять ОТВЕТОМ на сообщение участника):\n"
     "/ban — забанить участника навсегда.\n"
+    "/kick — выгнать участника из чата (вернуться по ссылке он сможет).\n"
     "/mute 30 — мут на 30 минут (число можно менять, без числа — 60 мин).\n"
     "/unmute — снять мут и обнулить предупреждения.\n"
     "/warns — показать, сколько у участника предупреждений.\n\n"
@@ -95,6 +96,17 @@ async def ban(m: Message):
     if t:
         await bot.ban_chat_member(m.chat.id, t.id)
         await m.answer(f"🚫 {t.first_name} забанен.")
+
+
+@dp.message(GROUPS, Command("kick"))
+async def kick(m: Message):
+    t = await admin_target(m)
+    if t:
+        # бан + сразу разбан = участник выгнан, но может вернуться по ссылке
+        await bot.ban_chat_member(m.chat.id, t.id)
+        await bot.unban_chat_member(m.chat.id, t.id, only_if_banned=True)
+        warns.pop((m.chat.id, t.id), None)
+        await m.answer(f"👢 {t.first_name} выгнан из чата.")
 
 
 @dp.message(GROUPS, Command("mute"))
@@ -183,6 +195,7 @@ async def main():
     await bot.set_my_commands([
         BotCommand(command="help", description="Инструкция и список команд"),
         BotCommand(command="ban", description="Забанить (ответом на сообщение)"),
+        BotCommand(command="kick", description="Выгнать из чата (ответом)"),
         BotCommand(command="mute", description="Мут на N минут (ответом)"),
         BotCommand(command="unmute", description="Снять мут (ответом)"),
         BotCommand(command="warns", description="Предупреждения участника (ответом)"),
