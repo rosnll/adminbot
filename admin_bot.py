@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 from aiohttp import web
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
-from aiogram.types import ChatPermissions, Message
+from aiogram.types import BotCommand, ChatPermissions, Message
 
 bot = Bot(os.environ["BOT_TOKEN"])
 dp = Dispatcher()
@@ -59,6 +59,33 @@ async def welcome(m: Message):
     for u in m.new_chat_members:
         if not u.is_bot:
             await m.answer(WELCOME.format(name=u.first_name))
+
+
+# ---- инструкция ----
+HELP_TEXT = (
+    "👋 Я админ-бот для чата.\n\n"
+    "Что я делаю сам:\n"
+    "• Приветствую новых участников.\n"
+    f"• Удаляю сообщения со ссылками и запрещёнными словами.\n"
+    f"• За каждое такое сообщение даю предупреждение. "
+    f"После {MAX_WARNS} предупреждений участник получает мут на {MUTE_MINUTES_AUTO} мин.\n"
+    "• Админов не трогаю.\n\n"
+    "Команды для админов (отправлять ОТВЕТОМ на сообщение участника):\n"
+    "/ban — забанить участника навсегда.\n"
+    "/mute 30 — мут на 30 минут (число можно менять, без числа — 60 мин).\n"
+    "/unmute — снять мут и обнулить предупреждения.\n"
+    "/warns — показать, сколько у участника предупреждений.\n\n"
+    "Общие команды:\n"
+    "/start, /help — показать эту инструкцию.\n\n"
+    "Как подключить меня:\n"
+    "1. Добавьте меня в чат.\n"
+    "2. Сделайте администратором с правами «Удаление сообщений» и «Блокировка пользователей»."
+)
+
+
+@dp.message(Command("start", "help"))
+async def help_cmd(m: Message):
+    await m.answer(HELP_TEXT)
 
 
 # ---- команды админов ----
@@ -153,6 +180,13 @@ async def run_web():
 
 async def main():
     await run_web()
+    await bot.set_my_commands([
+        BotCommand(command="help", description="Инструкция и список команд"),
+        BotCommand(command="ban", description="Забанить (ответом на сообщение)"),
+        BotCommand(command="mute", description="Мут на N минут (ответом)"),
+        BotCommand(command="unmute", description="Снять мут (ответом)"),
+        BotCommand(command="warns", description="Предупреждения участника (ответом)"),
+    ])
     await dp.start_polling(bot)
 
 
