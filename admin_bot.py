@@ -1,0 +1,144 @@
+"""
+Админ-бот для чата.
+- Приветствует новичков
+- Удаляет ссылки и запрещённые слова у обычных участников
+- 3 предупреждения = мут на 1 час
+- Команды для админов (ответом на сообщение): /ban /mute [минуты] /unmute /warns
+
+Переменная окружения: BOT_TOKEN
+Бота нужно добавить в чат и сделать администратором
+(права: удалять сообщения, блокировать пользователей).
+"""
+import asyncio
+import os
+import re
+from datetime import datetime, timedelta
+
+from aiogram import Bot, Dispatcher, F
+from aiogram.filters import Command
+from aiogram.types import ChatPermissions, Message
+
+bot = Bot(os.environ["BOT_TOKEN"])
+dp = Dispatcher()
+
+# ---- настройки ----
+BAD_WORDS = ["казино", "ставки", "заработок без вложений"]  # свои слова
+MAX_WARNS = 3
+MUTE_MINUTES_AUTO = 60
+WELCOME = "Привет, {name}! Правила чата: без спама и ссылок."
+
+LINK_RE = re.compile(r"(https?://|t\.me/|www\.)", re.I)
+warns: dict[tuple[int, int], int] = {}  # (chat_id, user_id) -> число предупреждений
+
+GROUPS = F.chat.type.in_({"group", "supergroup"})
+
+
+async def is_admin(chat_id: int, user_id: int) -> bool:
+    member = await bot.get_chat_member(chat_id, user_id)
+    return member.status in ("administrator", "creator")
+
+
+async def admin_target(m: Message):
+    """Проверяет, что команду дал админ и она ответом на сообщение. Возвращает цель или None."""
+    if not await is_admin(m.chat.id, m.from_user.id):
+        return None
+    if not m.reply_to_message:
+        await m.reply("Отправьте команду ответом на сообщение участника.")
+        return None
+    target = m.reply_to_message.from_user
+    if await is_admin(m.chat.id, target.id):
+        await m.reply("Админа трогать нельзя.")
+        return None
+    return target
+
+
+# ---- приветствие ----
+@dp.message(GROUPS, F.new_chat_members)
+async def welcome(m: Message):
+    for u in m.new_chat_members:
+        if not u.is_bot:
+            await m.answer(WELCOME.format(name=u.first_name))
+
+
+# ---- команды админов ----
+@dp.message(GROUPS, Command("ban"))
+async def ban(m: Message):
+    t = await admin_target(m)
+    if t:
+        await bot.ban_chat_member(m.chat.id, t.id)
+        await m.answer(f"🚫 {t.first_name} забанен.")
+
+
+@dp.message(GROUPS, Command("mute"))
+async def mute(m: Message):
+    t = await admin_target(m)
+    if not t:
+        return
+    parts = (m.text or "").split()
+    minutes = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 60
+    await bot.restrict_chat_member(
+        m.chat.id, t.id,
+        permissions=ChatPermissions(can_send_messages=False),
+        until_date=datetime.now() + timedelta(minutes=minutes),
+    )
+    await m.answer(f"🔇 {t.first_name} в муте на {minutes} мин.")
+
+
+@dp.message(GROUPS, Command("unmute"))
+async def unmute(m: Message):
+    t = await admin_target(m)
+    if not t:
+        return
+    await bot.restrict_chat_member(
+        m.chat.id, t.id,
+        permissions=ChatPermissions(
+            can_send_messages=True,
+            can_send_polls=True,
+            can_send_other_messages=True,
+            can_add_web_page_previews=True,
+        ),
+    )
+    warns.pop((m.chat.id, t.id), None)
+    await m.answer(f"🔊 {t.first_name} снова может писать.")
+
+
+@dp.message(GROUPS, Command("warns"))
+async def show_warns(m: Message):
+    t = await admin_target(m)
+    if t:
+        n = warns.get((m.chat.id, t.id), 0)
+        await m.answer(f"Предупреждений у {t.first_name}: {n}/{MAX_WARNS}")
+
+
+# ---- антиспам ----
+@dp.message(GROUPS, F.text)
+async def antispam(m: Message):
+    if await is_admin(m.chat.id, m.from_user.id):
+        return
+    text = m.text.lower()
+    if not (LINK_RE.search(text) or any(w in text for w in BAD_WORDS)):
+        return
+
+    await m.delete()
+    key = (m.chat.id, m.from_user.id)
+    warns[key] = warns.get(key, 0) + 1
+    name = m.from_user.first_name
+
+    if warns[key] >= MAX_WARNS:
+        warns[key] = 0
+        await bot.restrict_chat_member(
+            m.chat.id, m.from_user.id,
+            permissions=ChatPermissions(can_send_messages=False),
+            until_date=datetime.now() + timedelta(minutes=MUTE_MINUTES_AUTO),
+        )
+        await m.answer(f"🔇 {name} в муте на {MUTE_MINUTES_AUTO} мин за спам.")
+    else:
+        await m.answer(f"⚠️ {name}, ссылки и спам запрещены ({warns[key]}/{MAX_WARNS}).")
+
+
+async def main():
+    await dp.start_polling(bot)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
