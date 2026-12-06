@@ -14,6 +14,7 @@ import os
 import re
 from datetime import datetime, timedelta
 
+from aiohttp import web
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
 from aiogram.types import ChatPermissions, Message
@@ -136,7 +137,22 @@ async def antispam(m: Message):
         await m.answer(f"⚠️ {name}, ссылки и спам запрещены ({warns[key]}/{MAX_WARNS}).")
 
 
+async def health(request):
+    return web.Response(text="ok")
+
+
+async def run_web():
+    """Мини-сервер, чтобы Render видел открытый порт и работал пингер."""
+    app = web.Application()
+    app.router.add_get("/", health)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "0.0.0.0", int(os.getenv("PORT", "10000")))
+    await site.start()
+
+
 async def main():
+    await run_web()
     await dp.start_polling(bot)
 
 
